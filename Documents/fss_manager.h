@@ -6,6 +6,8 @@
 #include <time.h>
 #include <errno.h>
 #include <sys/inotify.h>
+#include <sys/select.h>
+#include <signal.h>
 #include <limits.h> 
 
 
@@ -15,10 +17,14 @@
 
 typedef struct sync_info_mem_store {
     int wd;
+    pid_t sync_id;
+    int active_worker;
+    int active_wd;
     char source[PATH_MAX];
     char dest[PATH_MAX];
     char file[PATH_MAX];
     char op[20];
+    time_t last_sync;
 } sync_info_mem_store;
 
 typedef struct q_node {
