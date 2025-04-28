@@ -73,7 +73,7 @@ int spawn(sync_info_mem_store* entry_info, int sync_flag){
         close(p[0]);
         dup2(p[1], STDOUT_FILENO);
         close(p[1]); 
-        execl("./worker", "worker", entry_info->source, entry_info->target, entry_info->file, entry_info->op , NULL);
+        execl("./worker", "worker", entry_info->source, entry_info->dest, entry_info->file, entry_info->op , NULL);
         perror("execl");
         return -1;
         } else { // parent logs 
@@ -108,14 +108,13 @@ int new_sync(char* source, char* target, int fd, int log_filedes) {
     strcpy(dir->source, source);
     strcpy(dir->dest, target);
     strcpy(dir->op, "FULL");
-    strcpy(dir->name, "ALL");
+    strcpy(dir->file, "ALL");
     dir->wd = wd;
     dir->sync_id = 0;
     dir->active_worker = 0;
-    dir->active_wd = 1;
     dir->report_fd = -1;
     dir->error_count = -1;
-    add_sync_info(&head_ref, dir);
+    add_sync_info(&list_head, dir);
 
     int i = print_timestamp_to_buffer(timestamp);
     sprintf(out_msg, " Added directory: %s -> %s\n", source, target);
@@ -250,9 +249,9 @@ void status(char *source, int cons_out){
 
     print_timestamp_to_buffer(timestamp);
     if (temp_data->wd == 0) 
-        sprintf(out_msg," Status requested for %s\nDirectory: %s\nTarget: %s\nLast Sync: %s\nErrors: %d\nStatus: Inactive\n",source, source, temp_data->target, ts, temp_data->error_count);
+        sprintf(out_msg," Status requested for %s\nDirectory: %s\nTarget: %s\nLast Sync: %s\nErrors: %d\nStatus: Inactive\n",source, source, temp_data->dest, ts, temp_data->error_count);
     else
-        sprintf(out_msg," Status requested for %s\nDirectory: %s\nTarget: %s\nLast Sync: %s\nErrors: %d\nStatus: Active\n", source, source, temp_data->target, ts, temp_data->error_count);
+        sprintf(out_msg," Status requested for %s\nDirectory: %s\nTarget: %s\nLast Sync: %s\nErrors: %d\nStatus: Active\n", source, source, temp_data->dest, ts, temp_data->error_count);
     
     strcat(timestamp, out_msg);   
     write(STDOUT_FILENO,timestamp, strlen(timestamp)); 
@@ -273,7 +272,7 @@ int sync(char * source, int cons_out, int log_filedes) {
     while (temp != NULL) {
         temp_data = temp->data;
         if (strcmp(temp_data->source, source )== 0 ) {
-            strcpy(target, temp_data->target);
+            strcpy(target, temp_data->dest);
             if ((temp_data->active_worker != 1) && (temp_data->wd != 0)) {
                 flag = 1;
             } else if (temp_data->active_worker == 1) {
@@ -305,9 +304,9 @@ int sync(char * source, int cons_out, int log_filedes) {
         return 0;
     }
     strcpy(temp_data->op, "FULL");
-    strcpy(temp_data->name, "ALL");
+    strcpy(temp_data->file, "ALL");
     // syncing directory
-    int i = print_timestamp_to_buffer(timestamp);
+    print_timestamp_to_buffer(timestamp);
     sprintf(out_msg, " Syncing directory: %s -> %s\n", source, target);
     strcat(timestamp, out_msg);
     write(STDOUT_FILENO, timestamp, strlen(timestamp));
@@ -331,7 +330,7 @@ int sync(char * source, int cons_out, int log_filedes) {
         return -1;
     }
     //sync completed se log filedes, cons out, stdout
-    int k = print_timestamp_to_buffer(timestamp2);
+    print_timestamp_to_buffer(timestamp2);
     sprintf(out_msg2, " Sync completed %s -> %s Errors:%d\n", source, target, error_count);
     strcat(timestamp2, out_msg2);
     write(STDOUT_FILENO, timestamp2, strlen(timestamp2));
@@ -383,7 +382,7 @@ int shutdown(int fd, int cons_out, int log_filedes){
     while ((node = dequeue(&head, &tail)) != NULL) {
         free(node);
     }
-    *tail = NULL;
+    tail = NULL;
     SyncNode *current = head;
     while (current) {
         sync_info_mem_store* info = current->data;
@@ -502,7 +501,7 @@ process_exec_report(int pipefd, int log_filedes, const sync_info_mem_store *info
             "%s [%s] [%s] [%d] [%s] [%s] [%s]\n",
             timestamp,
             info->source,
-            info->target,
+            info->dest,
             info->sync_id,
             info->op,
             result,
@@ -514,7 +513,7 @@ process_exec_report(int pipefd, int log_filedes, const sync_info_mem_store *info
 
 
 
-void main(int argc, char **argv) {
+int main(int argc, char **argv) {
     char *token;
     char line[CONFIG_LINE_MAX];
     char source[PATH_MAX];
@@ -528,13 +527,13 @@ void main(int argc, char **argv) {
     while ((opt = getopt(argc, argv, "l:c:n:")) != -1) {
         switch (opt) {
             case 'l':
-                strncpy(log_file, optarg, PATH_MAX);
+                strncpy(log_file, opt, PATH_MAX);
                 break;
             case 'c':
-                strncpy(config_file, optarg, PATH_MAX);
+                strncpy(config_file, opt, PATH_MAX);
                 break;
             case 'n':
-                workers_limit = atoi(optarg);
+                workers_limit = atoi(opt);
                 break;
             default:
                 fprintf(stderr, "Usage: %s -l <log_file> -c <config_file> -n <worker_limit>\n", argv[0]);
@@ -692,7 +691,7 @@ void main(int argc, char **argv) {
                 while (current != NULL) {
                     sync_info_mem_store* temp = current->data;
                     if (temp->wd == event->wd) {
-                        strcpy(temp->name, event->name);
+                        strcpy(temp->file, event->name);
                         if (event->mask & IN_CREATE)
                             strcpy(temp->op, "ADDED");
                         if (event->mask & IN_DELETE)
@@ -777,7 +776,7 @@ void main(int argc, char **argv) {
     fclose(file); 
     unlink("fss_in");
     unlink("fss_out");
-    return;
+    return 0;
 }
 
 
