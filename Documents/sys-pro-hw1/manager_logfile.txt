@@ -1,8 +1,0 @@
-[2025-05-02 03:13:52] Added directory: /home/elinaki/Pictures/Screenshots -> /home/elinaki/Documents/os12100178
-[2025-05-02 03:13:52]Monitoring started for:/home/elinaki/Pictures/Screenshots
-[2025-05-02 03:13:52] Added directory: /home/elinaki/Music -> /home/elinaki/Downloads/test
-[2025-05-02 03:13:52]Monitoring started for:/home/elinaki/Music
-[2025-05-02 03:13:52] [/home/elinaki/Pictures/Screenshots] [/home/elinaki/Documents/os12100178] [24102] [FULL] [SUCCESS] [2 files copied, 0 skipped]
-[2025-05-02 03:14:12] Monitoring stopped for: /home/elinaki/Pictures/Screenshots
-[2025-05-02 03:14:12] [/home/elinaki/Music] [/home/elinaki/Downloads/test] [24106] [FULL] [SUCCESS] [1 files copied, 0 skipped]
-[2025-05-02 03:14:12] [/home/elinaki/Pictures/Screenshots] [/home/elinaki/Documents/os12100178] [24176] [ADDED] [SUCCESS] [File: me.txt]

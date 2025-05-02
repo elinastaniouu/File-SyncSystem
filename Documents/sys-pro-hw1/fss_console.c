@@ -19,17 +19,19 @@ static void get_timestamp(char *buf, size_t buflen) {
 
 
 int main(int argc, char **argv){
-    
+    //handle parameters
     if (argc != 3 || strcmp(argv[1], "-l") != 0) {
         printf("-l + config_file name required.\n");
         exit(EXIT_FAILURE);
     }
+    //open log file
     const char* console_logfile = argv[2];
     FILE* log_fd = fopen(console_logfile, "a");
     if (!log_fd) {
         perror("fopen console-logfile");
         exit(EXIT_FAILURE);
     }
+    //open fifos
     int in_fd = open("fss_in", O_WRONLY );
     if (in_fd < 0) {
         perror("open fss_in");
@@ -44,22 +46,24 @@ int main(int argc, char **argv){
     while (1){
         char cmd[1024];
         fflush(stdout);
+        //read command from stdin
         if (!fgets(cmd, sizeof(cmd), stdin)) {
-            break; // EOF (Ctrl+D)
+            break; 
         }
+        //log it to console log file
         char timestamp[64];
         get_timestamp(timestamp, sizeof(timestamp));
         fprintf(log_fd, "[%s] Command %s\n", timestamp, cmd);
         fflush(log_fd);
-
+        //send it to manager via fss_in
         if (write(in_fd, cmd, strlen(cmd)) == -1) {
             perror("write to fss_in");
             continue;
         }
-        printf("WRITTEN\n");
+        //read command results via fss_out
         char response[1024];
         int n = read(out_fd, response, sizeof(response)-1);
-
+        //log response
         if (n > 0) {
             response[n] = '\0';
             printf("%s", response);
@@ -70,6 +74,7 @@ int main(int argc, char **argv){
         if (strncmp(cmd, "shutdown", 8) == 0) {
             break;
         }
+        //repeats until shutdown
     }
 
     fclose(log_fd);
