@@ -76,7 +76,7 @@ void exec_report(int flag, char * filename) {
 
 int main(int argc, char **argv){
     
-    fflush(stdout);
+    //fflush(stdout);
     char* source = argv[1];
     char* target = argv[2];
     char *name = argv[3];

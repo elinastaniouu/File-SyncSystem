@@ -8,6 +8,24 @@ SyncNode *list_head = NULL;
 q_node* head = NULL, *tail = NULL;
 
 
+
+void print_timestamp(int fd) {
+    time_t now = time(NULL);
+    struct tm *tm_info = localtime(&now);
+    char buffer[32];
+
+    
+    strftime(buffer, sizeof(buffer), "[%Y-%m-%d %H:%M:%S]", tm_info);
+    write(fd, buffer, strlen(buffer)); 
+}
+
+int print_timestamp_to_buffer(char *buffer, int len) {
+    time_t now = time(NULL);
+    struct tm *tm_info = localtime(&now);
+    
+    return strftime(buffer, len, "[%Y-%m-%d %H:%M:%S]", tm_info);
+}
+
 void enqueue(q_node** head, q_node** tail, sync_info_mem_store* data){
     q_node* pen_worker =  malloc(sizeof(q_node));
     if (!pen_worker) return;
@@ -63,13 +81,14 @@ static inline int format_timestamp(time_t t, char *buf, size_t buflen) {
 }
 
 
-int spawn(sync_info_mem_store* entry_info, int sync_flag){
-    
+int spawn(sync_info_mem_store* entry_info, int sync_flag, int cons_in, int cons_out){
     int p[2];
     if (pipe(p)==-1) { perror("pipe call"); return -1;}
     pid_t pid = fork();
     if (pid < 0) { perror("fork"); return -1; }
     if (pid == 0){ // child
+        close(cons_in);
+        close(cons_out);
         close(p[0]);
         dup2(p[1], STDOUT_FILENO);
         close(p[1]); 
@@ -87,11 +106,11 @@ int spawn(sync_info_mem_store* entry_info, int sync_flag){
     return 0 ;
 }
 
-int new_sync(char* source, char* target, int fd, int log_filedes) {
-    char timestamp[600];
-    char timestamp2[300];
-    char out_msg[256];
-    char out_msg2[256];
+int new_sync(char* source, char* target, int fd, int log_filedes, int cons_in, int cons_out) {
+    char timestamp[600] = {0};
+    char timestamp2[300] = {0};
+    char out_msg[256] = {0};
+    char out_msg2[256] = {0};
     struct sync_info_mem_store * dir = malloc(sizeof(sync_info_mem_store));
     if (!dir) {
         perror("Malloc");
@@ -115,22 +134,23 @@ int new_sync(char* source, char* target, int fd, int log_filedes) {
     dir->report_fd = -1;
     dir->error_count = -1;
     add_sync_info(&list_head, dir);
-
-    int i = print_timestamp_to_buffer(timestamp);
+    
+    int i = print_timestamp_to_buffer(timestamp, sizeof(timestamp));
     sprintf(out_msg, " Added directory: %s -> %s\n", source, target);
     strcat(timestamp, out_msg);
-
-    int k = print_timestamp_to_buffer(timestamp2);
-    sprintf(out_msg2, " Monitoring started for: %s\n", source);
+    
+    int k = print_timestamp_to_buffer(timestamp2, sizeof(timestamp2));
+    sprintf(out_msg2, "Monitoring started for:%s\n", source);
     strcat(timestamp2, out_msg2);
-
+    
     strcat(timestamp, timestamp2);
 
     write(log_filedes, timestamp, strlen(timestamp));
-    write(STDOUT_FILENO, timestamp, strlen(timestamp));
-
+    //write(STDOUT_FILENO, timestamp, strlen(timestamp));
+    printf("%s\n", timestamp);
     if (current_workers < workers_limit) {
-        int k = spawn( dir, 0);
+        fflush(stdout);
+        int k = spawn( dir, 0, cons_in, cons_out);
         if (k != 0) return -1;
     } else {
         //no workers available, sync task gets queued
@@ -139,7 +159,7 @@ int new_sync(char* source, char* target, int fd, int log_filedes) {
     return 0;
 }
 
-int add(char* source, char* target, int fd, int cons_out, int log_filedes){
+int add(char* source, char* target, int fd, int cons_out, int log_filedes, int cons_in){
     char timestamp[600];
     char timestamp2[300];
     char out_msg[256];
@@ -154,8 +174,9 @@ int add(char* source, char* target, int fd, int cons_out, int log_filedes){
         }
         temp = temp->next;       
     }
-    if (flag == 1) {    
-        int i = print_timestamp_to_buffer(timestamp);
+    if (flag == 1) {   
+        int size = sizeof(timestamp);
+        int i = print_timestamp_to_buffer(timestamp, size);
         sprintf(out_msg, "Already in queue: %s\n", source);
         strcat(timestamp, out_msg);
         write(cons_out, timestamp, strlen(timestamp));
@@ -165,20 +186,22 @@ int add(char* source, char* target, int fd, int cons_out, int log_filedes){
         // write(STDOUT_FILENO, "Already in queue: ", 18);
         // write(STDOUT_FILENO, source, strlen(source));
         // write(STDOUT_FILENO, "\n", 2);
-        return;
+        return 0;
     }
-    int i = print_timestamp_to_buffer(timestamp);
+    int size = sizeof(timestamp);
+    int i = print_timestamp_to_buffer(timestamp, size);
     sprintf(out_msg, " Added directory: %s -> %s\n", source, target);
     strcat(timestamp, out_msg);
 
-    int k = print_timestamp_to_buffer(timestamp2);
-    sprintf(out_msg2, " Monitoring started for: %s\n", source);
+    int size2 = sizeof(timestamp2);
+    int k = print_timestamp_to_buffer(timestamp2, size2);
+    sprintf(out_msg2, "%s\n", source);
     strcat(timestamp2, out_msg2);
 
     strcat(timestamp, timestamp2);
 
     write(cons_out, timestamp, strlen(timestamp));
-    int ex = new_sync(source, target, fd, log_filedes);
+    int ex = new_sync(source, target, fd, log_filedes, cons_in, cons_out);
     if (ex != 0) return -1;
     //LOG!!!
     return 0;
@@ -199,12 +222,13 @@ int cancel(char * source, int cons_out, int log_filedes, int fd){
         temp = temp->next;       
     }
     if (flag == 0) {
-        int i = print_timestamp_to_buffer(timestamp);
+        int size1 = sizeof(timestamp);
+        int i = print_timestamp_to_buffer(timestamp, size1);
         sprintf(out_msg, " Directory not monitored: %s\n", source);
         strcat(timestamp, out_msg);
         write(STDOUT_FILENO, timestamp, strlen(timestamp));
         write(cons_out, timestamp, strlen(timestamp));
-        return;
+        return 0;
     }
     if (inotify_rm_watch(fd, temp_data->wd) == -1) {
         perror("inotify_rm_watch");
@@ -213,7 +237,8 @@ int cancel(char * source, int cons_out, int log_filedes, int fd){
     
     temp_data->wd = 0;
     //LOG!!!!!!!
-    int i = print_timestamp_to_buffer(timestamp);
+    int size2 = sizeof(timestamp);
+    int i = print_timestamp_to_buffer(timestamp, size2);
     sprintf(out_msg, " Monitoring stopped for: %s\n", source);
     strcat(timestamp, out_msg);
     write(STDOUT_FILENO, timestamp, strlen(timestamp));
@@ -237,7 +262,8 @@ void status(char *source, int cons_out){
         temp = temp->next;       
     }
     if (flag == 0){
-        int i = print_timestamp_to_buffer(timestamp);
+        int size1 = sizeof(timestamp);
+        int i = print_timestamp_to_buffer(timestamp, size1);
         sprintf(out_msg, " Directory not monitored: %s\n", source);
         strcat(timestamp, out_msg);
         write(STDOUT_FILENO, timestamp, strlen(timestamp));
@@ -246,8 +272,8 @@ void status(char *source, int cons_out){
     } 
     char ts[20];
     format_timestamp(temp_data->last_sync, ts, sizeof(ts));
-
-    print_timestamp_to_buffer(timestamp);
+    int size = sizeof(timestamp);
+    print_timestamp_to_buffer(timestamp, size);
     if (temp_data->wd == 0) 
         sprintf(out_msg," Status requested for %s\nDirectory: %s\nTarget: %s\nLast Sync: %s\nErrors: %d\nStatus: Inactive\n",source, source, temp_data->dest, ts, temp_data->error_count);
     else
@@ -260,7 +286,7 @@ void status(char *source, int cons_out){
     return;
 }
 
-int sync(char * source, int cons_out, int log_filedes) {
+int sync(char * source, int cons_out, int log_filedes, int cons_in) {
     char out_msg[1024];
     char timestamp[1200];
     char out_msg2[1024];
@@ -269,6 +295,7 @@ int sync(char * source, int cons_out, int log_filedes) {
     sync_info_mem_store* temp_data;
     char target[PATH_MAX];
     int flag = 0;
+    printf("OK\n");
     while (temp != NULL) {
         temp_data = temp->data;
         if (strcmp(temp_data->source, source )== 0 ) {
@@ -282,8 +309,10 @@ int sync(char * source, int cons_out, int log_filedes) {
         }
         temp = temp->next;       
     }
+    printf("OK\n");
     if (flag ==2 ){ //
-        int i = print_timestamp_to_buffer(timestamp);
+        int size1 = sizeof(timestamp);
+        int i = print_timestamp_to_buffer(timestamp, size1);
         sprintf(out_msg, " Sync already in progress %s\n", source);
         strcat(timestamp, out_msg);
         write(STDOUT_FILENO, timestamp, strlen(timestamp));
@@ -303,23 +332,25 @@ int sync(char * source, int cons_out, int log_filedes) {
         write(STDOUT_FILENO, not_found, strlen(not_found));
         return 0;
     }
+    printf("OK\n");
     strcpy(temp_data->op, "FULL");
     strcpy(temp_data->file, "ALL");
     // syncing directory
-    print_timestamp_to_buffer(timestamp);
+    int size1 = sizeof(timestamp);
+    print_timestamp_to_buffer(timestamp, size1);
     sprintf(out_msg, " Syncing directory: %s -> %s\n", source, target);
     strcat(timestamp, out_msg);
     write(STDOUT_FILENO, timestamp, strlen(timestamp));
     write(log_filedes, timestamp, strlen(timestamp));
     write(cons_out, timestamp, strlen(timestamp));
-
-    int k = spawn(temp_data, 1);
+    printf("OK\n");
+    int k = spawn(temp_data, 1, cons_in, cons_out);
     if (k<0) {
         char *err = "ERROR IN SPAWN.\n";
         write(cons_out, err, strlen(err));
         return -1;
     }
-    
+    printf("OK\n");
     int status;
     pid_t ret = waitpid(temp_data->sync_id, &status, 0);
     int error_count = process_exec_report( temp_data->report_fd ,log_filedes, temp_data);
@@ -330,7 +361,8 @@ int sync(char * source, int cons_out, int log_filedes) {
         return -1;
     }
     //sync completed se log filedes, cons out, stdout
-    print_timestamp_to_buffer(timestamp2);
+    int size2 = sizeof(timestamp2);
+    print_timestamp_to_buffer(timestamp2, size2);
     sprintf(out_msg2, " Sync completed %s -> %s Errors:%d\n", source, target, error_count);
     strcat(timestamp2, out_msg2);
     write(STDOUT_FILENO, timestamp2, strlen(timestamp2));
@@ -348,15 +380,16 @@ int shutdown(int fd, int cons_out, int log_filedes){
 
     print_timestamp(STDOUT_FILENO);
     write(STDOUT_FILENO, "Shutting down manager. . .\n", 28);
-
-    print_timestamp_to_buffer(timestamp);
+    int size1 = sizeof(timestamp);
+    print_timestamp_to_buffer(timestamp, size1);
     sprintf(out_msg, " Shutting down manager. . .\n");
     strcat(timestamp, out_msg);
 
     print_timestamp(STDOUT_FILENO);
     write(STDOUT_FILENO, "Waiting for all active workers to finish.\n", 42);
     
-    print_timestamp_to_buffer(ts);
+    int size2 = sizeof(ts);
+    print_timestamp_to_buffer(ts, size2);
     strcat(timestamp, ts);
     sprintf(out_msg, " Waiting for all active workers to finish.\n");
     strcat(timestamp, out_msg);
@@ -372,8 +405,8 @@ int shutdown(int fd, int cons_out, int log_filedes){
     }
     print_timestamp(STDOUT_FILENO);
     write(STDOUT_FILENO, "Processing remaining queued tasks.\n", 36);
-
-    print_timestamp_to_buffer(ts);
+    int size3 = sizeof(ts);
+    print_timestamp_to_buffer(ts, size3);
     strcat(timestamp, ts);
     sprintf(out_msg, " Processing remaining queued tasks.\n");
     strcat(timestamp, out_msg);
@@ -395,8 +428,8 @@ int shutdown(int fd, int cons_out, int log_filedes){
     if (fd != -1) close(fd);
     print_timestamp(STDOUT_FILENO);
     write(STDOUT_FILENO, "Manager shutdown complete.\n", 28);
-
-    print_timestamp_to_buffer(ts);
+    int size4 = sizeof(ts);
+    print_timestamp_to_buffer(ts, size4);
     strcat(timestamp, ts);
     sprintf(out_msg, " Manager shutdown complete.\n");
     strcat(timestamp, out_msg);
@@ -406,31 +439,8 @@ int shutdown(int fd, int cons_out, int log_filedes){
     return 0;
 }
 
-void print_timestamp(int fd) {
-    time_t now = time(NULL);
-    struct tm *tm_info = localtime(&now);
-    char buffer[32];
-
-    
-    strftime(buffer, sizeof(buffer), "[%Y-%m-%d %H:%M:%S]", tm_info);
-    write(fd, buffer, strlen(buffer)); 
-}
-
-int print_timestamp_to_buffer(char *buffer) {
-    time_t now = time(NULL);
-    struct tm *tm_info = localtime(&now);
-    
-    return strftime(buffer, sizeof(buffer), "[%Y-%m-%d %H:%M:%S]", tm_info);
-}
 
 static void handle_sigchld(int sig) {
-    /*signal(SIGCHLD, wait_workers);
-    int status;
-    pid_t pid;
-    while (pid = waitpid(-1, &status, NULL) > 0 ){
-        current_workers--;
-
-    }*/
     got_sigchld = 1;
 }
 
@@ -496,7 +506,8 @@ process_exec_report(int pipefd, int log_filedes, const sync_info_mem_store *info
 
     //write single consolidated log line
     char timestamp[32];
-    print_timestamp_to_buffer(timestamp);
+    int size4 = sizeof(timestamp);
+    print_timestamp_to_buffer(timestamp, size4);
     dprintf(log_filedes,
             "%s [%s] [%s] [%d] [%s] [%s] [%s]\n",
             timestamp,
@@ -523,17 +534,18 @@ int main(int argc, char **argv) {
     char log_file[PATH_MAX] = {0};
     int rsize;
     int opt;
+    //struct pollfd pfds[2];
     //handle the input parameters
     while ((opt = getopt(argc, argv, "l:c:n:")) != -1) {
         switch (opt) {
             case 'l':
-                strncpy(log_file, opt, PATH_MAX);
+                strncpy(log_file, optarg, PATH_MAX);
                 break;
             case 'c':
-                strncpy(config_file, opt, PATH_MAX);
+                strncpy(config_file, optarg, PATH_MAX);
                 break;
             case 'n':
-                workers_limit = atoi(opt);
+                workers_limit = atoi(optarg);
                 break;
             default:
                 fprintf(stderr, "Usage: %s -l <log_file> -c <config_file> -n <worker_limit>\n", argv[0]);
@@ -572,21 +584,16 @@ int main(int argc, char **argv) {
     sa.sa_flags = SA_RESTART;
     sigaction(SIGCHLD, &sa, NULL);
 
-    struct stat sb;
+    /*struct stat sb;
     if (stat("fss_in", &sb) == 0 ) { // && errno != EEXIST
         //fifo exists
         if (unlink("fss_in") < 0) {
             perror("unlink fss_in");
             exit(EXIT_FAILURE);
         }
-    }
-    if (stat("fss_out", &sb) == 0) {
-        // fifo exists
-        if (unlink("fss_out") < 0) {
-            perror("unlink fss_out");
-            exit(EXIT_FAILURE);
-        }
-    }
+    }*/
+    unlink("fss_in");
+    unlink("fss_out");
     //creating named pipes used for communicating with console 
     if (mkfifo("fss_in", 0666) < 0) {
         perror("mkfifo fss_in"); 
@@ -598,20 +605,27 @@ int main(int argc, char **argv) {
         exit(EXIT_FAILURE);
     }
     // creating file descriptors for console named pipes
-    int cons_in = open("fss_in", O_RDONLY | O_NONBLOCK);
+    //int cons_in = open("fss_in", O_RDONLY | O_CLOEXEC);
+   int cons_in = open("fss_in", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (cons_in < 0) { perror("open fss_in"); exit(EXIT_FAILURE); }
+    
+        
 
-    int cons_out = open("fss_out", O_RDONLY | O_NONBLOCK);
+    int cons_out = open("fss_out", O_WRONLY| O_CLOEXEC);
+    //int cons_out = open("fss_out", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
     if( cons_out < 0) { perror("open fss_out"); exit(EXIT_FAILURE); }
+
 
     //reading file with directories line by line
     while (fgets(line, sizeof(line), file)) {  
+        if (line[0] == '\n') 
+                continue;  
+        
         token = strtok(line, "(),\n ");
         if (token == NULL){
             perror("strtok");
             exit(1);
         }
-
         //getting the source
         strcpy(source, token); 
         token = strtok(NULL, "(),\n ");
@@ -624,8 +638,11 @@ int main(int argc, char **argv) {
         strcpy(target, token); 
         
         //every watched directory gets profiled   
-        int code = new_sync(source, target, fd, log_filedes);
-        if (code != 0) exit(EXIT_FAILURE);
+        int code = new_sync(source, target, fd, log_filedes, cons_in, cons_out);
+
+        if (code != 0){
+            exit(EXIT_FAILURE);
+        }
     }   
     //main sync loop
     while (1) {
@@ -637,7 +654,9 @@ int main(int argc, char **argv) {
         FD_SET(fd, &read_fd);
         FD_SET(cons_in, &read_fd);
         int max_fd = (fd > cons_in ? fd : cons_in) + 1;
+        //int max_fd = fd  + 1;
         //no intresting fds for writing, no timeout, no exceptions
+        
         int ready = select(max_fd, &read_fd, NULL, NULL, NULL);
         if (ready < 0 && errno != EINTR) {
             //select did not work, but not bc a signal occured
@@ -646,9 +665,10 @@ int main(int argc, char **argv) {
         }
         if (got_sigchld) {
             got_sigchld = 0;
-            while (1) {
-                int status;
-                pid_t dead_pid = waitpid(-1, &status, WNOHANG);
+            int status;
+            pid_t dead_pid ;
+            while ((dead_pid = waitpid(-1, &status, WNOHANG)) > 0){
+                printf("reaped\n");
                 if (dead_pid < 0) exit(EXIT_FAILURE);
                 if (dead_pid == 0) break;
                 current_workers--;
@@ -660,26 +680,41 @@ int main(int argc, char **argv) {
                         int errors = process_exec_report(temp->report_fd,
                             log_filedes,
                             temp);
+
                         if (errors < 0){
                             exit(EXIT_FAILURE);
                         }
                         temp->error_count = errors;
-                        break;
+                        close(temp->report_fd); 
+                        temp->report_fd = -1;
+                        //break;
                     }
+                    
                     current = current->next;       
                 }
-                q_node * rem = dequeue(&head, &tail);
-                sync_info_mem_store* new_sync = rem->data;
-                int k = spawn( rem->data, 0);
-                if (k != 0) {
-                    exit(EXIT_FAILURE);
+                if ( (head != NULL) && (tail != NULL)) {
+                    q_node * rem = dequeue(&head, &tail);
+                    sync_info_mem_store* new_sync = rem->data;
+                    int k = spawn( rem->data, 0, cons_in, cons_out);
+                    if (k != 0) {
+                        exit(EXIT_FAILURE);
+                    }
+                    free(rem);
                 }
-                free(rem);
             }
+            if (dead_pid < 0 && errno != ECHILD) {
+                perror("waitpid");
+                exit(EXIT_FAILURE);
+            }
+            
         }
+        
+        printf("before inotify\n");
         if (FD_ISSET(fd, &read_fd)) {
             char buffer[4096];
+        
             int cont = read(fd, buffer, sizeof(buffer));
+            
             if (cont == -1){
                 perror("read");
                 exit(EXIT_FAILURE);
@@ -687,7 +722,9 @@ int main(int argc, char **argv) {
             int i = 0;
             while (i < cont) {
                 struct inotify_event *event = (struct inotify_event *)&buffer[i];
-                SyncNode *current = head;
+
+                SyncNode *current = list_head;
+
                 while (current != NULL) {
                     sync_info_mem_store* temp = current->data;
                     if (temp->wd == event->wd) {
@@ -698,8 +735,9 @@ int main(int argc, char **argv) {
                             strcpy(temp->op, "DELETED");
                         if (event->mask & IN_MODIFY)
                             strcpy(temp->op, "MODIFIED"); 
+                            
                         if (current_workers < workers_limit) {
-                            int k = spawn(temp, 0);
+                            int k = spawn(temp, 0, cons_in, cons_out);
                             if (k!=0){
                                 exit(EXIT_FAILURE);
                             }
@@ -712,8 +750,11 @@ int main(int argc, char **argv) {
                 }
                 i += sizeof(struct inotify_event) + event->len;
             }
+
         }
+        printf("before console\n");
         if (FD_ISSET(cons_in, &read_fd)){
+            printf("CONSOLE!!\n");
             char buff[1024];
             ssize_t n = read(cons_in, buff, sizeof(buff) - 1);
             if (n > 0){
@@ -728,7 +769,7 @@ int main(int argc, char **argv) {
                 if (strcmp(com, "add") == 0) {
                     char* s = strtok(NULL, " \n");
                     char *t = strtok(NULL, " \n");
-                    int ret = add(s, t, fd, cons_out, log_filedes);
+                    int ret = add(s, t, fd, cons_out, log_filedes, cons_in);
                     if (ret != 0) {
                         char* error_msg = "add did not work.\n";
                         write(cons_out, error_msg, strlen(error_msg)); }
@@ -745,7 +786,7 @@ int main(int argc, char **argv) {
                     status(s, cons_out);
                 } else if (strcmp(com, "sync") == 0){
                     char* s = strtok(NULL, " \n");
-                    int ret = sync(s, cons_out, log_filedes);
+                    int ret = sync(s, cons_out, log_filedes, cons_in);
                     if (ret != 0) {
                         char* error_msg = "sync did not work.\n";
                         write(cons_out, error_msg, strlen(error_msg)); }
@@ -761,14 +802,15 @@ int main(int argc, char **argv) {
                     write(cons_out, s, strlen(s));
                 }
             } else {
-                char *s = "ERROR IN READ.\n";
-                write(cons_out, s, strlen(s));
+                continue;
             }
         }
-        
-        
-        
+    
     }
+        
+        
+        
+    
     close(cons_in);
     close(cons_out);
     //close(fd);

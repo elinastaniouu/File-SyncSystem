@@ -19,30 +19,28 @@ static void get_timestamp(char *buf, size_t buflen) {
 
 
 int main(int argc, char **argv){
+    
     if (argc != 3 || strcmp(argv[1], "-l") != 0) {
         printf("-l + config_file name required.\n");
         exit(EXIT_FAILURE);
     }
-
     const char* console_logfile = argv[2];
     FILE* log_fd = fopen(console_logfile, "a");
     if (!log_fd) {
         perror("fopen console-logfile");
         exit(EXIT_FAILURE);
     }
-
-    int in_fd = open("fss_in", O_WRONLY);
+    int in_fd = open("fss_in", O_WRONLY );
     if (in_fd < 0) {
         perror("open fss_in");
         exit(EXIT_FAILURE);
     }
-
     int out_fd = open("fss_out", O_RDONLY);
     if (out_fd < 0) {
         perror("open fss_out");
         exit(EXIT_FAILURE);
     }
-
+   
     while (1){
         char cmd[1024];
         fflush(stdout);
@@ -58,6 +56,7 @@ int main(int argc, char **argv){
             perror("write to fss_in");
             continue;
         }
+        printf("WRITTEN\n");
         char response[1024];
         int n = read(out_fd, response, sizeof(response)-1);
 

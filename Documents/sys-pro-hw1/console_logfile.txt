@@ -1,0 +1,7 @@
+[[2025-05-02 03:14:09]] Command cancel /home/elinaki/Pictures/Screenshots
+
+[2025-05-02 03:14:12] Monitoring stopped for: /home/elinaki/Pictures/Screenshots
+[[2025-05-02 03:14:25]] Command sync /home/elinaki/Pictures/Screenshots
+
+[[2025-05-02 03:14:50]] Command shutdoen
+

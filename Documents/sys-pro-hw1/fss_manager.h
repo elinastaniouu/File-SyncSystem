@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <limits.h> 
 #include <linux/limits.h> 
+//#include <poll.h>
 
 
 #define FULL_SYNC_LOG 0
@@ -46,19 +47,20 @@ typedef struct SyncNode {
     struct SyncNode *next;
 } SyncNode;
 
+
+void print_timestamp(int );
+int print_timestamp_to_buffer(char *, int);
 void enqueue(q_node** , q_node** , sync_info_mem_store* );
 q_node* dequeue(q_node** , q_node**);
 void add_sync_info(SyncNode **, sync_info_mem_store *); 
 static inline int format_timestamp(time_t , char *, size_t );
-int spawn(sync_info_mem_store* , int );
-int new_sync(char* , char* , int , int );
-int add(char* , char* , int , int , int );
+int spawn(sync_info_mem_store* , int , int ,int);
+int new_sync(char* , char* , int , int , int, int);
+int add(char* , char* , int , int , int , int );
 int cancel(char * , int , int , int );
 void status(char *, int );
-int sync(char * , int , int ); 
+int sync(char * , int , int , int );
 int shutdown(int , int , int );
-void print_timestamp(int );
-int print_timestamp_to_buffer(char *);
 static void handle_sigchld(int );
 static int process_exec_report(int , int , const sync_info_mem_store *); 
 //int main(int , char **) ;
